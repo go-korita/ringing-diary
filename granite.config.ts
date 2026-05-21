@@ -12,10 +12,10 @@ export default defineConfig({
     withHomeButton: true,
   },
   web: {
-    host: "localhost",
+    host: "172.30.1.100",
     port: 5173,
     commands: {
-      dev: "vite dev",
+      dev: "vite dev --host 0.0.0.0",
       build: "vite build",
     },
   },
