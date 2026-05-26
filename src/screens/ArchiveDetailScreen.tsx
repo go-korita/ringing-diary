@@ -1,3 +1,5 @@
+import forestBackground from "../../../assets/background/background-forest-expanded.png";
+import { ConfirmDialog } from "@toss/tds-mobile";
 import { characters } from "../app/characters";
 import type { DiaryRecord } from "../app/types";
 import { getCharacterById, getKoreanDateLabel } from "../app/utils";
@@ -7,12 +9,15 @@ type ArchiveDetailScreenProps = {
   selectedRecord: DiaryRecord;
   isEditingRecord: boolean;
   isRecordMenuOpen: boolean;
+  isDeleteDialogOpen: boolean;
   answer: string;
   error: string;
   onBack: () => void;
   onToggleMenu: () => void;
   onStartEdit: () => void;
-  onDelete: () => void;
+  onRequestDelete: () => void;
+  onCloseDeleteDialog: () => void;
+  onConfirmDelete: () => void;
   onCancelEdit: () => void;
   onSaveEdit: () => void;
   onShare: () => void;
@@ -24,12 +29,15 @@ export function ArchiveDetailScreen({
   selectedRecord,
   isEditingRecord,
   isRecordMenuOpen,
+  isDeleteDialogOpen,
   answer,
   error,
   onBack,
   onToggleMenu,
   onStartEdit,
-  onDelete,
+  onRequestDelete,
+  onCloseDeleteDialog,
+  onConfirmDelete,
   onCancelEdit,
   onSaveEdit,
   onShare,
@@ -37,9 +45,10 @@ export function ArchiveDetailScreen({
 }: ArchiveDetailScreenProps) {
   const recordCharacter = getCharacterById(selectedRecord.characterId) ?? characters[0];
   const draftValue = isEditingRecord ? answer : selectedRecord.answer;
+  const forestBackdropStyle = { ["--screen-bg" as "--screen-bg"]: `url(${forestBackground})` };
 
   return (
-    <div className="archive-screen report-detail-screen with-tabbar">
+    <div className="archive-screen report-detail-screen with-tabbar image-backed" style={forestBackdropStyle}>
       <div className="record-detail-floating-actions">
         {isBrowserPreview ? (
           <button
@@ -64,12 +73,12 @@ export function ArchiveDetailScreen({
         ) : (
           <div className="record-menu-wrap floating">
             <button
-              className="record-menu-trigger floating"
+              className="record-header-button"
               onClick={onToggleMenu}
               type="button"
-              aria-label="더보기"
+              aria-label="편집"
             >
-              …
+              편집
             </button>
             {isRecordMenuOpen ? (
               <div className="record-menu-popover">
@@ -80,7 +89,7 @@ export function ArchiveDetailScreen({
                 >
                   수정하기
                 </button>
-                <button className="record-menu-item is-danger" onClick={onDelete} type="button">
+                <button className="record-menu-item is-danger" onClick={onRequestDelete} type="button">
                   삭제하기
                 </button>
               </div>
@@ -135,6 +144,23 @@ export function ArchiveDetailScreen({
           공유하기
         </button>
       )}
+
+      <ConfirmDialog
+        open={isDeleteDialogOpen}
+        title="이 기록을 삭제할까요?"
+        description="삭제하면 다시 되돌릴 수 없어요."
+        onClose={onCloseDeleteDialog}
+        cancelButton={
+          <ConfirmDialog.CancelButton onClick={onCloseDeleteDialog}>
+            취소
+          </ConfirmDialog.CancelButton>
+        }
+        confirmButton={
+          <ConfirmDialog.ConfirmButton onClick={onConfirmDelete}>
+            삭제하기
+          </ConfirmDialog.ConfirmButton>
+        }
+      />
     </div>
   );
 }

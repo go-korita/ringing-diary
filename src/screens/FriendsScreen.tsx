@@ -1,5 +1,7 @@
 import forestBackground from "../../../assets/background/background-forest-expanded.png";
 import { TOTAL_FRIEND_COUNT, characters } from "../app/characters";
+import { SpriteCharacter } from "../components/SpriteCharacter";
+import { TabHeader } from "../components/TabHeader";
 import type { Character, ReportMode } from "../app/types";
 
 type FriendsScreenProps = {
@@ -11,11 +13,11 @@ type FriendsScreenProps = {
 };
 
 const friendStageSlots = [
-  { id: "lucky", left: "11%", top: "32%", size: "small" },
-  { id: "gomam", right: "11%", top: "33%", size: "medium" },
-  { id: "moru", left: "0%", top: "49%", size: "medium" },
-  { id: "hari", right: "1%", top: "42%", size: "tall" },
-  { id: "dune", left: "36%", top: "69%", size: "small" },
+  { id: "lucky", left: "3%", top: "calc(49% + 6px)", size: "medium" },
+  { id: "gomam", right: "calc(11% + 6px)", top: "38%", size: "medium" },
+  { id: "moru", left: "calc(11% + 4px)", top: "37%", size: "small" },
+  { id: "hari", left: "36%", top: "calc(69% - 28px)", size: "tall" },
+  { id: "dune", right: "1%", top: "calc(42% + 56px)", size: "small" },
 ] as const;
 
 export function FriendsScreen({
@@ -31,10 +33,7 @@ export function FriendsScreen({
         className="report-screen friend-stage-screen with-tabbar image-backed"
         style={{ ["--screen-bg" as "--screen-bg"]: `url(${forestBackground})` }}
       >
-        <div className="report-hero tab-header">
-          <p className="tab-header-title">친구들</p>
-          <p className="tab-header-subtitle">지금까지 내 이야기를 들어준 친구들이에요</p>
-        </div>
+        <TabHeader className="report-hero" title="친구들" subtitle="지금까지 내 이야기를 들어준 친구들이에요" />
 
         <section className="friend-stage">
           {friendStageSlots.slice(0, TOTAL_FRIEND_COUNT).map((slot) => {
@@ -44,7 +43,7 @@ export function FriendsScreen({
 
             return metFriendNames.has(friend.name) ? (
               <div
-                className={`friend-stage-slot is-filled is-${slot.size}`}
+                className={`friend-stage-slot is-filled is-${slot.size} is-${friend.id}`}
                 key={friend.id}
                 style={getSlotStyle(slot)}
               >
@@ -53,7 +52,12 @@ export function FriendsScreen({
                   onClick={() => onOpenFriend(friend.name)}
                   type="button"
                 >
-                  <img className="friend-stage-image" src={friend.image} alt={friend.name} />
+                  <SpriteCharacter
+                    className="friend-stage-image"
+                    sprite={friend.sprite}
+                    frameRatio={friend.frameRatio}
+                    alt={friend.name}
+                  />
                 </button>
               </div>
             ) : (
@@ -81,8 +85,13 @@ export function FriendsScreen({
             aria-label={`${reportFriend.name} 소개`}
           >
             <div className="friend-profile-hero">
-              <img className="friend-profile-image large roll-in delay-1" src={reportFriend.image} alt={reportFriend.name} />
-              <p className="friend-profile-name roll-in delay-2">{reportFriend.name}</p>
+              <SpriteCharacter
+                className={`friend-profile-image large roll-in delay-1 is-${reportFriend.id}`}
+                sprite={reportFriend.sprite}
+                frameRatio={reportFriend.frameRatio}
+                alt={reportFriend.name}
+              />
+              <p className={`friend-profile-name roll-in delay-2 is-${reportFriend.id}`}>{reportFriend.name}</p>
               <p className="friend-profile-emotion roll-in delay-3">{reportFriend.emotion}</p>
               <div className="friend-keywords centered roll-in delay-4">
                 {reportFriend.keywords.map((keyword) => (

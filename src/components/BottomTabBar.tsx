@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { generateHapticFeedback } from "@apps-in-toss/web-framework";
 import treeIcon from "../../../assets/icon-tree.png";
-import foxIcon from "../../../assets/icon-fox.png";
-import bookIcon from "../../../assets/icon-book.png";
+import rabbitIcon from "../../../assets/icon-rabbit.png";
+import bookIcon from "../../../assets/icon-book.png?v=2";
+import tabButtonBg from "../../../assets/background/tab-button.png";
 import type { Tab } from "../app/types";
 
 type BottomTabBarProps = {
@@ -24,10 +26,12 @@ export function BottomTabBar({ activeTab, onSelect, visible }: BottomTabBarProps
 
   if (!visible) return null;
 
+  const triggerHaptic = () => {
+    void generateHapticFeedback({ type: "tickWeak" }).catch(() => {});
+  };
+
   const handleSelect = (tab: Tab) => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(10);
-    }
+    triggerHaptic();
     setPressedTab(tab);
     if (timeoutRef.current !== null) {
       window.clearTimeout(timeoutRef.current);
@@ -44,6 +48,7 @@ export function BottomTabBar({ activeTab, onSelect, visible }: BottomTabBarProps
         className={`tab-item ${activeTab === "forest" ? "is-active" : ""} ${pressedTab === "forest" ? "is-pressed" : ""}`}
         onClick={() => handleSelect("forest")}
         type="button"
+        style={{ ["--tab-button-bg" as "--tab-button-bg"]: `url(${tabButtonBg})` }}
       >
         <img className="tab-icon-image" src={treeIcon} alt="" aria-hidden="true" />
         <span>숲</span>
@@ -52,14 +57,16 @@ export function BottomTabBar({ activeTab, onSelect, visible }: BottomTabBarProps
         className={`tab-item ${activeTab === "report" ? "is-active" : ""} ${pressedTab === "report" ? "is-pressed" : ""}`}
         onClick={() => handleSelect("report")}
         type="button"
+        style={{ ["--tab-button-bg" as "--tab-button-bg"]: `url(${tabButtonBg})` }}
       >
-        <img className="tab-icon-image" src={foxIcon} alt="" aria-hidden="true" />
+        <img className="tab-icon-image" src={rabbitIcon} alt="" aria-hidden="true" />
         <span>친구들</span>
       </button>
       <button
         className={`tab-item ${activeTab === "archive" ? "is-active" : ""} ${pressedTab === "archive" ? "is-pressed" : ""}`}
         onClick={() => handleSelect("archive")}
         type="button"
+        style={{ ["--tab-button-bg" as "--tab-button-bg"]: `url(${tabButtonBg})` }}
       >
         <img className="tab-icon-image" src={bookIcon} alt="" aria-hidden="true" />
         <span>기록</span>

@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
-import { graniteEvent } from "@apps-in-toss/web-framework";
-import { share } from "@apps-in-toss/web-framework";
+import { generateHapticFeedback, graniteEvent, share } from "@apps-in-toss/web-framework";
 import { BottomTabBar } from "./components/BottomTabBar";
 import { characters } from "./app/characters";
 import type { AppState, DiaryRecord, MoodChoice, ReportMode, Screen, Tab } from "./app/types";
 import {
   ARCHIVE_PAGE_SIZE,
+  createDefaultState,
   getCharacterFromRecord,
   getPersistedState,
   getTimeOfDay,
@@ -14,32 +14,33 @@ import {
   pickWeightedCharacter,
   saveState,
 } from "./app/utils";
-import { ForestTab } from "./screens/ForestTab";
-import { ArchiveTab } from "./screens/ArchiveTab";
-import { ArchiveDetailScreen } from "./screens/ArchiveDetailScreen";
-import { FriendsScreen } from "./screens/FriendsScreen";
+
+const ForestTab = lazy(() =>
+  import("./screens/ForestTab").then((module) => ({ default: module.ForestTab })),
+);
+const ArchiveTab = lazy(() =>
+  import("./screens/ArchiveTab").then((module) => ({ default: module.ArchiveTab })),
+);
+const ArchiveDetailScreen = lazy(() =>
+  import("./screens/ArchiveDetailScreen").then((module) => ({
+    default: module.ArchiveDetailScreen,
+  })),
+);
+const FriendsScreen = lazy(() =>
+  import("./screens/FriendsScreen").then((module) => ({ default: module.FriendsScreen })),
+);
 
 function App() {
   const isBrowserPreview = typeof window !== "undefined" && window.location.hostname === "localhost";
+  const [isBooting, setIsBooting] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>("forest");
   const [timeOfDay] = useState(getTimeOfDay);
-  const [bootState] = useState(() => {
-    const persistedState = getPersistedState();
-    const initialScreen: Screen =
-      persistedState.todayDone === persistedState.todayDate && persistedState.todayCharacterIdx !== null
-        ? "forest"
-        : "home";
-
-    return {
-      appState: persistedState,
-      screen: initialScreen,
-    };
-  });
-  const [screen, setScreen] = useState<Screen>(bootState.screen);
-  const [appState, setAppState] = useState<AppState>(bootState.appState);
+  const [screen, setScreen] = useState<Screen>("home");
+  const [appState, setAppState] = useState<AppState>(() => createDefaultState());
   const [showCharacter, setShowCharacter] = useState(false);
   const [showBubble, setShowBubble] = useState(false);
   const [showCTA, setShowCTA] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
   const [pendingMoodSelection, setPendingMoodSelection] = useState<MoodChoice | null>(null);
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState("");
@@ -48,12 +49,23 @@ function App() {
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [isEditingRecord, setIsEditingRecord] = useState(false);
   const [isRecordMenuOpen, setIsRecordMenuOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [archivePage, setArchivePage] = useState(1);
   const didInitHistoryRef = useRef(false);
   const skipHistoryPushRef = useRef(false);
 
+  const triggerHaptic = () => {
+    void generateHapticFeedback({ type: "tickWeak" }).catch(() => {});
+  };
+
   const todayChar = appState.todayCharacterIdx !== null ? characters[appState.todayCharacterIdx] : null;
   const isTodayDone = appState.todayDone === appState.todayDate;
+  const hasMetTodayChar =
+    todayChar !== null
+      ? appState.records.some(
+          (record) => record.characterId === todayChar.id || record.character === todayChar.name,
+        )
+      : false;
   const todayQuestion = appState.todayQuestion ?? (todayChar ? pickFromPool(todayChar.promptPool) : "");
   const todaySaveMessage = appState.todaySaveMessage ?? (todayChar ? pickFromPool(todayChar.saveMessages) : "");
   const todayIdleMessage = appState.todayIdleMessage ?? (todayChar ? pickFromPool(todayChar.idleMessages) : "");
@@ -88,9 +100,13 @@ function App() {
     metFriends[0] ??
     null;
 
+  const todayRecord =
+    sortedRecords.find((record) => record.date === appState.todayDate) ?? null;
+
   const selectedRecord = sortedRecords.find((record) => record.id === selectedRecordId) ?? null;
 
   const showTabs =
+    screen !== "tutorial" &&
     screen !== "entering" &&
     screen !== "path" &&
     screen !== "writing" &&
@@ -98,19 +114,68 @@ function App() {
     screen !== "saved" &&
     screen !== "archive-detail";
 
+  useEffect(() => {
+    let isDisposed = false;
+
+    async function bootstrap() {
+      const persistedState = await getPersistedState();
+      if (isDisposed) return;
+
+      const initialScreen: Screen =
+        !persistedState.tutorialSeen
+          ? "tutorial"
+          : persistedState.todayDone === persistedState.todayDate &&
+              persistedState.todayCharacterIdx !== null
+            ? "forest"
+            : "home";
+
+      setAppState(persistedState);
+      setScreen(initialScreen);
+      setIsBooting(false);
+    }
+
+    void bootstrap();
+
+    return () => {
+      isDisposed = true;
+    };
+  }, []);
+
   const handleEnterForest = () => {
     if (screen !== "home") return;
     setScreen("entering");
-    setTimeout(() => {
+    window.setTimeout(() => {
       setScreen(isTodayDone ? "forest" : "path");
-    }, 1200);
+    }, 520);
+  };
+
+  const handleFinishTutorial = () => {
+    const nextState: AppState = {
+      ...appState,
+      tutorialSeen: true,
+    };
+
+    setAppState(nextState);
+    void saveState(nextState);
+    setTutorialStep(0);
+    setActiveTab("forest");
+    setScreen("home");
+  };
+
+  const handleNextTutorial = () => {
+    setTutorialStep((current) => {
+      if (current >= 2) {
+        handleFinishTutorial();
+        return current;
+      }
+
+      return current + 1;
+    });
   };
 
   const handleChooseMood = (mood: MoodChoice) => {
     setPendingMoodSelection(mood);
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate(10);
-    }
+    triggerHaptic();
 
     window.setTimeout(() => {
       const characterIdx = pickWeightedCharacter(mood);
@@ -119,16 +184,17 @@ function App() {
         todayCharacterIdx: characterIdx,
         todayMood: mood,
         todayQuestion: pickFromPool(characters[characterIdx].promptPool),
+        todayIntroSeen: false,
         todaySaveMessage: null,
         todayIdleMessage: null,
         todayDraft: "",
       };
 
       setAppState(nextState);
-      saveState(nextState);
+      void saveState(nextState);
       setPendingMoodSelection(null);
       setScreen("forest");
-    }, 140);
+    }, 260);
   };
 
   const handleGoWriting = () => {
@@ -148,7 +214,7 @@ function App() {
     };
 
     setAppState(nextState);
-    saveState(nextState);
+    void saveState(nextState);
   };
 
   const handleSave = () => {
@@ -179,7 +245,7 @@ function App() {
     };
 
     setAppState(nextState);
-    saveState(nextState);
+    void saveState(nextState);
     setScreen("saved");
   };
 
@@ -201,11 +267,36 @@ function App() {
     setScreen("forest");
   };
 
+  const handleFinishTodayIntro = () => {
+    const nextState: AppState = {
+      ...appState,
+      todayIntroSeen: true,
+    };
+
+    setAppState(nextState);
+    void saveState(nextState);
+  };
+
+  const handleOpenTodayRecord = () => {
+    if (todayRecord === null) return;
+    setActiveTab("forest");
+    setSelectedRecordId(todayRecord.id);
+    setIsEditingRecord(false);
+    setIsRecordMenuOpen(false);
+    setScreen("archive-detail");
+  };
+
   const handleOpenRecordDetail = (recordId: string) => {
     setSelectedRecordId(recordId);
     setIsEditingRecord(false);
     setIsRecordMenuOpen(false);
     setScreen("archive-detail");
+  };
+
+  const handleRequestDeleteRecord = () => {
+    if (selectedRecord === null) return;
+    setIsRecordMenuOpen(false);
+    setIsDeleteDialogOpen(true);
   };
 
   const handleDeleteRecord = () => {
@@ -223,10 +314,11 @@ function App() {
     };
 
     setAppState(nextState);
-    saveState(nextState);
+    void saveState(nextState);
     setSelectedRecordId(null);
     setIsEditingRecord(false);
     setIsRecordMenuOpen(false);
+    setIsDeleteDialogOpen(false);
     setScreen("forest");
   };
 
@@ -249,7 +341,7 @@ function App() {
     };
 
     setAppState(nextState);
-    saveState(nextState);
+    void saveState(nextState);
     setIsEditingRecord(false);
     setIsRecordMenuOpen(false);
     setError("");
@@ -266,6 +358,10 @@ function App() {
     }
 
     if (tab === "forest") {
+      if (!appState.tutorialSeen) {
+        setScreen("tutorial");
+        return;
+      }
       setScreen(isTodayDone ? "forest" : "home");
       return;
     }
@@ -274,7 +370,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (screen === "forest") {
+    if (screen === "forest" || screen === "saved") {
       const characterTimer = setTimeout(() => setShowCharacter(true), 320);
       const bubbleTimer = setTimeout(() => setShowBubble(true), 980);
       const ctaTimer = setTimeout(() => setShowCTA(true), 1380);
@@ -292,6 +388,8 @@ function App() {
   }, [screen]);
 
   useEffect(() => {
+    if (isBooting) return;
+
     const nextState = {
       screen,
       activeTab,
@@ -326,7 +424,7 @@ function App() {
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [screen, activeTab, selectedRecordId, reportMode, selectedReportFriend, archivePage]);
+  }, [isBooting, screen, activeTab, selectedRecordId, reportMode, selectedReportFriend, archivePage]);
 
   useEffect(() => {
     const shouldLockScroll = activeTab === "report" && reportMode === "detail";
@@ -348,10 +446,10 @@ function App() {
     const isForestFlowDepth =
       activeTab === "forest" &&
       (screen === "path" || screen === "forest" || screen === "writing" || screen === "saved");
-    const isArchiveDepth = activeTab === "archive" && screen === "archive-detail";
+    const isArchiveDepth = screen === "archive-detail";
     const isFriendModalOpen = activeTab === "report" && reportMode === "detail";
 
-    if (!isForestFlowDepth && !isArchiveDepth && !isFriendModalOpen) {
+    if (isBrowserPreview || (!isForestFlowDepth && !isArchiveDepth && !isFriendModalOpen)) {
       return;
     }
 
@@ -362,11 +460,12 @@ function App() {
           return;
         }
 
-        if (activeTab === "archive" && screen === "archive-detail") {
-          setScreen("forest");
+        if (screen === "archive-detail") {
+          setScreen(activeTab === "archive" ? "forest" : "forest");
           setSelectedRecordId(null);
           setIsEditingRecord(false);
           setIsRecordMenuOpen(false);
+          setIsDeleteDialogOpen(false);
           setAnswer("");
           setError("");
           return;
@@ -404,12 +503,14 @@ function App() {
     });
 
     return unsubscribe;
-  }, [activeTab, reportMode, screen, isTodayDone]);
+  }, [activeTab, reportMode, screen, isTodayDone, isBooting]);
 
   const handleArchiveBack = () => {
     setScreen("forest");
+    setSelectedRecordId(null);
     setIsEditingRecord(false);
     setIsRecordMenuOpen(false);
+    setIsDeleteDialogOpen(false);
     setAnswer("");
     setError("");
   };
@@ -427,10 +528,12 @@ function App() {
     setError("");
   };
 
+  if (isBooting) {
+    return null;
+  }
+
   const handleOpenFriend = (name: string) => {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate(10);
-    }
+    triggerHaptic();
     setSelectedReportFriend(name);
     setReportMode("detail");
   };
@@ -462,87 +565,100 @@ function App() {
   };
 
   return (
-    <>
-      {activeTab === "forest" ? (
-        <ForestTab
-          screen={screen}
-          timeOfDay={timeOfDay}
-          isTodayDone={isTodayDone}
-          todayChar={todayChar}
-          todayDate={appState.todayDate}
-          selectedMood={pendingMoodSelection ?? appState.todayMood}
-          todayQuestion={todayQuestion}
-          todaySaveMessage={todaySaveMessage}
-          todayIdleMessage={todayIdleMessage}
-          answer={answer}
-          error={error}
-          showCharacter={showCharacter}
-          showBubble={showBubble}
-          showCTA={showCTA}
-          onEnterForest={handleEnterForest}
-          onChooseMood={handleChooseMood}
-          onGoWriting={handleGoWriting}
-          onBackToHome={handleBackToHome}
-          onBackFromForest={() => {
-            setScreen("path");
-            setShowCharacter(false);
-            setShowBubble(false);
-            setShowCTA(false);
-          }}
-          onCloseWriting={handleCloseWriting}
-          onOpenArchive={handleOpenArchive}
-          onSave={handleSave}
-          onDraftChange={handleWritingDraftChange}
-        />
-      ) : null}
+    <Suspense fallback={null}>
+      <>
+        {activeTab === "forest" ? (
+          <ForestTab
+            screen={screen}
+            timeOfDay={timeOfDay}
+            isTodayDone={isTodayDone}
+            todayChar={todayChar}
+            todayDate={appState.todayDate}
+            selectedMood={pendingMoodSelection ?? appState.todayMood}
+            todayQuestion={todayQuestion}
+            todaySaveMessage={todaySaveMessage}
+            todayIdleMessage={todayIdleMessage}
+            hasMetTodayChar={hasMetTodayChar}
+            todayIntroSeen={appState.todayIntroSeen ?? false}
+            answer={answer}
+            error={error}
+            tutorialStep={tutorialStep}
+            showCharacter={showCharacter}
+            showBubble={showBubble}
+            showCTA={showCTA}
+            onNextTutorial={handleNextTutorial}
+            onSkipTutorial={handleFinishTutorial}
+            onFinishTutorial={handleFinishTutorial}
+            onEnterForest={handleEnterForest}
+            onChooseMood={handleChooseMood}
+            onGoWriting={handleGoWriting}
+            onBackToHome={handleBackToHome}
+            onBackFromForest={() => {
+              setScreen("path");
+              setShowCharacter(false);
+              setShowBubble(false);
+              setShowCTA(false);
+            }}
+            onCloseWriting={handleCloseWriting}
+            onOpenArchive={handleOpenArchive}
+            onOpenTodayRecord={handleOpenTodayRecord}
+            onFinishTodayIntro={handleFinishTodayIntro}
+            onSave={handleSave}
+            onDraftChange={handleWritingDraftChange}
+          />
+        ) : null}
 
-      {activeTab === "archive" && screen !== "archive-detail" ? (
-        <ArchiveTab
-          records={sortedRecords}
-          pagedRecords={pagedRecords}
-          archivePage={archivePage}
-          totalArchivePages={totalArchivePages}
-          archivePageSize={ARCHIVE_PAGE_SIZE}
-          onOpenRecordDetail={handleOpenRecordDetail}
-          onPrevPage={() => setArchivePage((current) => Math.max(1, current - 1))}
-          onNextPage={() => setArchivePage((current) => Math.min(totalArchivePages, current + 1))}
-        />
-      ) : null}
+        {activeTab === "archive" && screen !== "archive-detail" ? (
+          <ArchiveTab
+            records={sortedRecords}
+            pagedRecords={pagedRecords}
+            archivePage={archivePage}
+            totalArchivePages={totalArchivePages}
+            archivePageSize={ARCHIVE_PAGE_SIZE}
+            onOpenRecordDetail={handleOpenRecordDetail}
+            onPrevPage={() => setArchivePage((current) => Math.max(1, current - 1))}
+            onNextPage={() => setArchivePage((current) => Math.min(totalArchivePages, current + 1))}
+          />
+        ) : null}
 
-      {screen === "archive-detail" && selectedRecord !== null ? (
-        <ArchiveDetailScreen
-          isBrowserPreview={isBrowserPreview}
-          selectedRecord={selectedRecord}
-          isEditingRecord={isEditingRecord}
-          isRecordMenuOpen={isRecordMenuOpen}
-          answer={answer}
-          error={error}
-          onBack={handleArchiveBack}
-          onToggleMenu={() => setIsRecordMenuOpen((current) => !current)}
-          onStartEdit={handleStartRecordEdit}
-          onDelete={handleDeleteRecord}
-          onCancelEdit={handleCancelRecordEdit}
-          onSaveEdit={handleSaveRecordEdit}
-          onShare={handleShareRecord}
-          onChangeAnswer={(value) => {
-            setAnswer(value);
-            if (error) setError("");
-          }}
-        />
-      ) : null}
+        {screen === "archive-detail" && selectedRecord !== null ? (
+          <ArchiveDetailScreen
+            isBrowserPreview={isBrowserPreview}
+            selectedRecord={selectedRecord}
+            isEditingRecord={isEditingRecord}
+            isRecordMenuOpen={isRecordMenuOpen}
+            isDeleteDialogOpen={isDeleteDialogOpen}
+            answer={answer}
+            error={error}
+            onBack={handleArchiveBack}
+            onToggleMenu={() => setIsRecordMenuOpen((current) => !current)}
+            onStartEdit={handleStartRecordEdit}
+            onRequestDelete={handleRequestDeleteRecord}
+            onCloseDeleteDialog={() => setIsDeleteDialogOpen(false)}
+            onConfirmDelete={handleDeleteRecord}
+            onCancelEdit={handleCancelRecordEdit}
+            onSaveEdit={handleSaveRecordEdit}
+            onShare={handleShareRecord}
+            onChangeAnswer={(value) => {
+              setAnswer(value);
+              if (error) setError("");
+            }}
+          />
+        ) : null}
 
-      {activeTab === "report" ? (
-        <FriendsScreen
-          metFriendNames={metFriendNames}
-          reportMode={reportMode}
-          reportFriend={reportFriend}
-          onOpenFriend={handleOpenFriend}
-          onCloseModal={() => setReportMode("list")}
-        />
-      ) : null}
+        {activeTab === "report" ? (
+          <FriendsScreen
+            metFriendNames={metFriendNames}
+            reportMode={reportMode}
+            reportFriend={reportFriend}
+            onOpenFriend={handleOpenFriend}
+            onCloseModal={() => setReportMode("list")}
+          />
+        ) : null}
 
-      <BottomTabBar activeTab={activeTab} onSelect={handleSelectTab} visible={showTabs} />
-    </>
+        <BottomTabBar activeTab={activeTab} onSelect={handleSelectTab} visible={showTabs} />
+      </>
+    </Suspense>
   );
 }
 

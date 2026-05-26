@@ -1,8 +1,61 @@
+import { Storage, getAnonymousKey } from "@apps-in-toss/web-framework";
 import { characters } from "./characters";
 import type { AppState, DiaryRecord, MoodChoice } from "./types";
 
-export const STORAGE_KEY = "ringing-diary-v6";
+export const STORAGE_KEY = "ringing-diary-v11";
 export const ARCHIVE_PAGE_SIZE = 8;
+
+function isBrowserStorageAvailable() {
+  return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
+}
+
+async function readStoredValue(key: string) {
+  try {
+    const nativeValue = await Storage.getItem(key);
+    if (nativeValue !== null) {
+      return nativeValue;
+    }
+  } catch {
+    // fall through to browser storage
+  }
+
+  if (!isBrowserStorageAvailable()) return null;
+
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+async function writeStoredValue(key: string, value: string) {
+  try {
+    await Storage.setItem(key, value);
+  } catch {
+    // ignore and keep browser fallback
+  }
+
+  if (!isBrowserStorageAvailable()) return;
+
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // noop
+  }
+}
+
+async function resolveAnonymousKey() {
+  try {
+    const result = await getAnonymousKey();
+    if (result && result !== "ERROR" && result.type === "HASH") {
+      return result.hash;
+    }
+  } catch {
+    // noop
+  }
+
+  return null;
+}
 
 export function getTimeOfDay(): "day" | "evening" | "night" {
   const hour = new Date().getHours();
@@ -63,14 +116,14 @@ export function isSafeMood(value: unknown): value is MoodChoice {
 export function pickWeightedCharacter(mood: MoodChoice): number {
   const weights =
     mood === 1
-      ? [5, 45, 25, 5, 20]
+      ? [8, 38, 23, 4, 27]
       : mood === 2
-        ? [10, 30, 25, 10, 25]
+        ? [14, 24, 22, 8, 32]
         : mood === 3
-          ? [15, 20, 15, 20, 30]
+          ? [20, 15, 12, 16, 37]
           : mood === 4
-            ? [30, 10, 10, 35, 15]
-            : [40, 5, 10, 35, 10];
+            ? [34, 8, 8, 30, 20]
+            : [45, 4, 8, 28, 15];
 
   const roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
   let cursor = 0;
@@ -93,23 +146,43 @@ export function getCharacterFromRecord(record: Pick<DiaryRecord, "characterId" |
   return getCharacterById(record.characterId) ?? characters.find((character) => character.name === record.character) ?? null;
 }
 
-export function getPersistedState(): AppState {
+export function createDefaultState(today = getTodayDate()): AppState {
+  return {
+    records: [],
+    anonymousKey: null,
+    todayCharacterIdx: null,
+    todayDate: today,
+    tutorialSeen: false,
+    todayDone: null,
+    todayMood: null,
+    todayQuestion: null,
+    todayIntroSeen: false,
+    todaySaveMessage: null,
+    todayIdleMessage: null,
+    todayDraft: "",
+  };
+}
+
+export async function getPersistedState(): Promise<AppState> {
   const today = getTodayDate();
   let raw: {
     records?: unknown;
+    anonymousKey?: unknown;
     todayDate?: unknown;
     todayCharacterIdx?: unknown;
+    tutorialSeen?: unknown;
     todayDone?: unknown;
     todayPath?: unknown;
     todayMood?: unknown;
     todayQuestion?: unknown;
+    todayIntroSeen?: unknown;
     todaySaveMessage?: unknown;
     todayIdleMessage?: unknown;
     todayDraft?: unknown;
   } = {};
 
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = await readStoredValue(STORAGE_KEY);
     if (stored) {
       raw = JSON.parse(stored);
     }
@@ -149,10 +222,17 @@ export function getPersistedState(): AppState {
         ? derivedTodayCharacterIdx
         : null;
 
+  const anonymousKey =
+    typeof raw.anonymousKey === "string" && raw.anonymousKey.length > 0
+      ? raw.anonymousKey
+      : await resolveAnonymousKey();
+
   const state: AppState = {
     records,
+    anonymousKey,
     todayCharacterIdx,
     todayDate: today,
+    tutorialSeen: typeof raw.tutorialSeen === "boolean" ? raw.tutorialSeen : false,
     todayDone: raw.todayDate === today && typeof raw.todayDone === "string" ? raw.todayDone : null,
     todayMood:
       raw.todayDate === today
@@ -168,6 +248,8 @@ export function getPersistedState(): AppState {
       raw.todayDate === today && typeof raw.todayQuestion === "string"
         ? raw.todayQuestion
         : todayRecord?.question ?? null,
+    todayIntroSeen:
+      raw.todayDate === today && typeof raw.todayIntroSeen === "boolean" ? raw.todayIntroSeen : false,
     todaySaveMessage:
       raw.todayDate === today && typeof raw.todaySaveMessage === "string" ? raw.todaySaveMessage : null,
     todayIdleMessage:
@@ -175,7 +257,7 @@ export function getPersistedState(): AppState {
     todayDraft: raw.todayDate === today && typeof raw.todayDraft === "string" ? raw.todayDraft : "",
   };
 
-  localStorage.setItem(
+  await writeStoredValue(
     STORAGE_KEY,
     JSON.stringify({
       ...state,
@@ -187,8 +269,8 @@ export function getPersistedState(): AppState {
   return state;
 }
 
-export function saveState(state: AppState) {
-  localStorage.setItem(
+export async function saveState(state: AppState) {
+  await writeStoredValue(
     STORAGE_KEY,
     JSON.stringify({
       ...state,
